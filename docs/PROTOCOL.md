@@ -32,6 +32,8 @@ App 與冷氣都連到同一個 AWS IoT 後端，這份筆記整理 ESP32 要重
 - 端點：`wss://a8kcu267h96in-ats.iot.ap-northeast-1.amazonaws.com/mqtt?<SigV4 查詢字串>`
 - SigV4 服務名稱 `iotdevicegateway`，只簽 `host` 標頭，payload 雜湊為空字串的 SHA-256。
   `X-Amz-Security-Token` 要在算完簽章**之後**才附加到查詢字串。
+- WebSocket 升級請求的 `Host` 標頭必須與簽章裡的 host 完全相同、**不能帶 `:443`**，
+  否則 AWS 不升級連線（paho-mqtt 1.6 預設就會帶埠號）。
 - Client ID：`<自己的 identity>_<16 個十六進位亂數>`
 - keepalive 120 秒，QoS 1
 
@@ -72,3 +74,17 @@ App 與冷氣都連到同一個 AWS IoT 後端，這份筆記整理 ESP32 要重
 
 `registration/response` 的 `TemperatureSetting` 是打包的溫度範圍：
 最低 `(v >> 8) & 255`、最高 `v & 255`；另有 `Model`、`FirmwareVersion`。
+其他數字欄位看起來是能力遮罩或上限（例如 `Mode: 31` 代表五種模式都支援）。
+
+## 實測紀錄（2026-12-09，RAS-28NT，韌體 6.0.098）
+
+status 除了上表，還會回 `VerticalWindDirectionSwitch`、`HorizontalWindDirectionSetting`、`PowerSaving`、
+`PowerLimit`、`MildewProof`、`Ion`、`CleanStatus`、`FilterElapsedHour`、`WiFiRSSI`、`Error` 等欄位。
+
+```json
+{"DeviceType": 1, "Switch": 1, "Mode": 0, "FanSpeed": 0, "TemperatureSetting": 27,
+ "IndoorTemperature": 26, "IndoorHumidity": 51, "PM25": 2, "QuickMode": 0,
+ "CleanSwitch": 0, "CleanNotification": 1, "WiFiRSSI": -31, "Error": 0}
+```
+
+registration 的 `TemperatureSetting: 4128`（`0x1020`）即 16–32 °C。

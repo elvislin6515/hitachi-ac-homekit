@@ -16,7 +16,7 @@
 
 ## 進度
 
-- [x] 協定驗證工具 `tools/hitachi_cloud.py`（登入、SigV4 MQTT、讀取狀態、送指令）
+- [x] 協定驗證工具 `tools/hitachi_cloud.py`（登入、SigV4 MQTT、讀取狀態、送指令），已對 RAS-28NT 實測讀取成功
 - [x] 韌體骨架：HomeSpan 冷氣配件、Wi-Fi 設定熱點
 - [ ] ESP32 雲端連線：Cognito 登入與續期、SigV4 簽章、WSS MQTT
 - [ ] 網頁設定日立帳號（存在 NVS）、狀態頁、HTTP OTA

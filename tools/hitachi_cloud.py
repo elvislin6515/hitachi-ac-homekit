@@ -203,7 +203,9 @@ def main():
 
     cid = f"{identity_id}_{secrets.token_hex(8)}"
     c = mqtt.Client(client_id=cid, transport="websockets", protocol=mqtt.MQTTv311)
-    c.ws_set_options(path=presign_mqtt_path(creds["AccessKeyId"], creds["SecretKey"], creds["SessionToken"]))
+    # paho 預設送 "Host: <host>:443"，與簽章裡的 host 不符會被 AWS 拒絕升級
+    c.ws_set_options(path=presign_mqtt_path(creds["AccessKeyId"], creds["SecretKey"], creds["SessionToken"]),
+                     headers={"Host": MQTT_HOST})
     c.tls_set(cert_reqs=ssl.CERT_REQUIRED)
     c.on_connect, c.on_subscribe, c.on_message = on_connect, on_subscribe, on_message
     c.on_disconnect = lambda _c, _u, rc: print(f"[MQTT] 斷線 rc={rc}")
