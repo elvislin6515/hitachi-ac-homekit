@@ -21,7 +21,8 @@
 - [x] ESP32 雲端連線：Cognito 登入與續期、SigV4 簽章、WSS MQTT（自寫 WebSocket 傳輸 + PubSubClient）
 - [x] 網頁 `http://hitachi-ac.local`：設定日立帳號（存在 NVS）、狀態、控制、HTTP OTA
 - [x] 濕度感測器、快速運轉、凍結洗淨開關
-- [ ] 實機驗證：ESP32 連上日立雲端並與「家庭」配對
+- [x] 實機驗證：ESP32 連上日立雲端、讀取狀態、送出控制（2026-12-09，RAS-28NT）
+- [ ] 與「家庭」配對並長時間觀察（金鑰一小時到期後的重連）
 
 ## 架構
 
