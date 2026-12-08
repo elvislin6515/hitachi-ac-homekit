@@ -1,0 +1,179 @@
+#include "web_ui.h"
+
+#include <ArduinoJson.h>
+#include <ESPmDNS.h>
+#include <Update.h>
+#include <WebServer.h>
+#include <WiFi.h>
+
+#include "app_version.h"
+#include "hitachi_cloud.h"
+
+static WebServer server(WEB_UI_PORT);
+static bool started = false;
+
+static const char *const CONTROL_FIELDS[] = {
+    "Switch", "Mode", "TemperatureSetting", "FanSpeed", "QuickMode", "CleanSwitch",
+};
+
+static const char PAGE[] PROGMEM = R"HTML(<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日立冷氣橋接器</title>
+<style>
+body{font-family:-apple-system,sans-serif;background:#0f172a;color:#e2e8f0;max-width:520px;margin:auto;padding:16px}
+h1{font-size:20px}h2{font-size:16px;margin-top:24px;color:#94a3b8}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-bottom:1px solid #1e293b}
+td:first-child{color:#94a3b8;width:40%}
+input,select,button{font-size:15px;padding:8px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
+input{width:100%;box-sizing:border-box;margin:4px 0}button{background:#2563eb;border:0;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.err{color:#f87171}.ok{color:#4ade80}
+</style></head><body>
+<h1>日立冷氣橋接器</h1>
+<table id="t"></table>
+<h2>控制</h2>
+<div class="row">
+<button onclick="ctl('Switch',S.ac.power?0:1)" id="pw">開/關</button>
+<select id="mode" onchange="ctl('Mode',this.value)">
+<option value="0">冷氣</option><option value="1">除濕</option><option value="2">送風</option>
+<option value="3">自動</option><option value="4">暖氣</option></select>
+<select id="temp" onchange="ctl('TemperatureSetting',this.value)"></select>
+<select id="fan" onchange="ctl('FanSpeed',this.value)">
+<option value="0">自動</option><option value="1">靜音</option><option value="2">低</option><option value="3">中</option>
+<option value="4">高</option><option value="5">急速</option><option value="6">強風</option></select>
+</div>
+<h2>日立帳號（雲端智慧控）</h2>
+<form method="post" action="/api/account">
+<input name="email" type="email" placeholder="Email" id="email" required>
+<input name="password" type="password" placeholder="密碼" required>
+<button>儲存並重新登入</button></form>
+<h2>韌體更新</h2>
+<form method="post" action="/update" enctype="multipart/form-data">
+<input type="file" name="firmware" accept=".bin"><button>上傳</button></form>
+<script>
+let S={ac:{}};const MODES=['冷氣','除濕','送風','自動','暖氣'],FANS=['自動','靜音','低','中','高','急速','強風'];
+const tsel=document.getElementById('temp');for(let i=16;i<=32;i++)tsel.add(new Option(i+' °C',i));
+function row(k,v,c){return `<tr><td>${k}</td><td class="${c||''}">${v}</td></tr>`}
+async function load(){
+ S=await (await fetch('/api/status')).json();const a=S.ac;
+ let h=row('雲端',S.state,S.online?'ok':'err');if(S.error)h+=row('最後錯誤',S.error,'err');
+ if(a.valid){h+=row('冷氣',a.name+'（'+a.model+'）')+row('電源',a.power?'開':'關')+row('模式',MODES[a.mode]||a.mode)
+  +row('設定 / 室內溫度',a.target_temp+' °C / '+a.indoor_temp+' °C')+row('濕度',a.humidity+' %')
+  +row('風速',FANS[a.fan_speed]||a.fan_speed)+row('PM2.5',a.pm25)+row('凍結洗淨通知',a.clean_notify?'建議洗淨':'無');
+  document.getElementById('mode').value=a.mode;tsel.value=a.target_temp;document.getElementById('fan').value=a.fan_speed;}
+ h+=row('ESP32',`v${S.fw} · ${S.ip} · RSSI ${S.rssi} · heap ${S.heap_kb} KB`);
+ document.getElementById('t').innerHTML=h;if(S.email&&!document.getElementById('email').value)document.getElementById('email').value=S.email;
+}
+async function ctl(f,v){await fetch(`/api/control?field=${f}&value=${v}`,{method:'POST'});setTimeout(load,2500)}
+load();setInterval(()=>{if(!document.hidden)load()},5000);
+</script></body></html>)HTML";
+
+static void handleStatus() {
+    AcStatus s;
+    hitachiCloudGetStatus(s);
+    JsonDocument d;
+    d["fw"] = FW_VERSION;
+    d["state"] = hitachiCloudStateText();
+    d["online"] = hitachiCloudState() == CLOUD_ONLINE;
+    d["error"] = hitachiCloudLastError();
+    d["email"] = hitachiCloudEmail();
+    d["host_account"] = hitachiCloudIsHost();
+    d["ip"] = WiFi.localIP().toString();
+    d["rssi"] = WiFi.RSSI();
+    d["heap_kb"] = ESP.getFreeHeap() / 1024;
+    d["max_alloc_kb"] = ESP.getMaxAllocHeap() / 1024;
+    d["cloud_stack_free"] = hitachiCloudTaskStackFree();
+    d["uptime_s"] = millis() / 1000;
+    JsonObject a = d["ac"].to<JsonObject>();
+    a["valid"] = s.valid;
+    a["name"] = s.name;
+    a["model"] = s.model;
+    a["firmware"] = s.firmware;
+    a["power"] = s.power;
+    a["mode"] = s.mode;
+    a["target_temp"] = s.targetTemp;
+    a["indoor_temp"] = s.indoorTemp;
+    a["humidity"] = s.humidity;
+    a["fan_speed"] = s.fanSpeed;
+    a["pm25"] = s.pm25;
+    a["quick_mode"] = s.quickMode;
+    a["clean_switch"] = s.cleanSwitch;
+    a["clean_notify"] = s.cleanNotify;
+    a["temp_min"] = s.tempMin;
+    a["temp_max"] = s.tempMax;
+    a["ac_wifi_rssi"] = s.wifiRssi;
+    a["updated_epoch"] = s.updatedEpoch;
+    String out;
+    serializeJson(d, out);
+    server.send(200, "application/json", out);
+}
+
+static void handleAccount() {
+    String email = server.arg("email");
+    String password = server.arg("password");
+    email.trim();
+    if (!email.length() || !password.length()) {
+        server.send(400, "text/plain; charset=utf-8", "Email 與密碼都要填");
+        return;
+    }
+    hitachiCloudSetAccount(email.c_str(), password.c_str());
+    server.sendHeader("Location", "/");
+    server.send(303);
+}
+
+static void handleControl() {
+    String field = server.arg("field");
+    if (!server.hasArg("value")) {
+        server.send(400, "text/plain", "missing value");
+        return;
+    }
+    for (const char *f : CONTROL_FIELDS) {
+        if (field == f) {
+            bool ok = hitachiCloudSend(f, server.arg("value").toInt());
+            server.send(ok ? 200 : 503, "text/plain", ok ? "queued" : "queue full");
+            return;
+        }
+    }
+    server.send(400, "text/plain", "unknown field");
+}
+
+static void handleUpdateDone() {
+    bool ok = !Update.hasError();
+    server.send(ok ? 200 : 500, "text/plain; charset=utf-8", ok ? "更新完成，重新開機中" : Update.errorString());
+    if (ok) {
+        delay(500);
+        ESP.restart();
+    }
+}
+
+static void handleUpdateUpload() {
+    HTTPUpload &up = server.upload();
+    if (up.status == UPLOAD_FILE_START) {
+        Serial.printf("[OTA] 開始 %s\n", up.filename.c_str());
+        Update.begin(UPDATE_SIZE_UNKNOWN);
+    } else if (up.status == UPLOAD_FILE_WRITE) {
+        Update.write(up.buf, up.currentSize);
+    } else if (up.status == UPLOAD_FILE_END) {
+        if (Update.end(true)) Serial.printf("[OTA] 完成 %u bytes\n", up.totalSize);
+        else Update.printError(Serial);
+    } else if (up.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+    }
+}
+
+void webUiBegin() {
+    if (started) return;
+    started = true;
+    server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", PAGE); });
+    server.on("/api/status", HTTP_GET, handleStatus);
+    server.on("/api/account", HTTP_POST, handleAccount);
+    server.on("/api/control", HTTP_POST, handleControl);
+    server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+    server.begin();
+    MDNS.addService("http", "tcp", WEB_UI_PORT);
+    Serial.printf("[網頁] http://%s:%d\n", WiFi.localIP().toString().c_str(), WEB_UI_PORT);
+}
+
+void webUiLoop() {
+    if (started) server.handleClient();
+}

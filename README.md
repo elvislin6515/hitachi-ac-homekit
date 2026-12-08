@@ -18,9 +18,24 @@
 
 - [x] 協定驗證工具 `tools/hitachi_cloud.py`（登入、SigV4 MQTT、讀取狀態、送指令），已對 RAS-28NT 實測讀取成功
 - [x] 韌體骨架：HomeSpan 冷氣配件、Wi-Fi 設定熱點
-- [ ] ESP32 雲端連線：Cognito 登入與續期、SigV4 簽章、WSS MQTT
-- [ ] 網頁設定日立帳號（存在 NVS）、狀態頁、HTTP OTA
-- [ ] 濕度感測器、快速運轉、凍結洗淨
+- [x] ESP32 雲端連線：Cognito 登入與續期、SigV4 簽章、WSS MQTT（自寫 WebSocket 傳輸 + PubSubClient）
+- [x] 網頁 `http://hitachi-ac.local:8080`：設定日立帳號（存在 NVS）、狀態、控制、HTTP OTA
+- [x] 濕度感測器、快速運轉、凍結洗淨開關
+- [ ] 實機驗證：ESP32 連上日立雲端並與「家庭」配對
+
+## 架構
+
+| 模組 | 職責 |
+| --- | --- |
+| `hitachi_cloud` | Core 0 背景任務：登入續期、取得臨時金鑰、MQTT 收發、每 60 秒查狀態、斷線退避重連（30 秒起，最長 10 分鐘） |
+| `ws_transport` | 給 PubSubClient 用的 TLS WebSocket Client；不用 esp-mqtt，因為它的握手緩衝只有 1 KB 且 Host 會帶 `:443` |
+| `sigv4` | AWS SigV4 預簽章 MQTT 路徑 |
+| `homekit_ac` | HomeSpan 服務，比對狀態版本號才刷新；HomeKit 設定排進佇列交給雲端任務（超過 30 秒未送出就丟棄） |
+| `web_ui` | 8080 埠網頁與 OTA（80 埠給 HomeSpan） |
+
+帳密被日立拒絕時會停在「帳號或密碼錯誤」不再重試，避免帳號被鎖，到網頁重新輸入後才會再登入。
+
+OTA 更新：`curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://hitachi-ac.local:8080/update`
 
 ## HomeKit 對應
 
@@ -45,8 +60,10 @@ python tools\hitachi_cloud.py --set Switch=1       # 實際操作冷氣
 ## 建置韌體
 
 1. 複製 `src/secrets.example.h` 成 `src/secrets.h`，換一組自己的 8 位數 HomeKit 配對碼。
-2. 在 `platformio.ini` 設定 `upload_port`（確認不是快煮壺那顆）。
+2. 在 `platformio.ini` 設定 `upload_port`（確認不是快煮壺那顆，這顆 MAC 是 `8c:4b:14:16:59:d4`）。
 3. `pio run -t upload`，第一次開機會開 `HitachiAC-Setup` 熱點（密碼 `hitachisetup`）設定 Wi-Fi。
+4. 打開 `http://hitachi-ac.local:8080` 輸入「雲端智慧控」帳號密碼。
+5. 「家庭」App 加入配件，配對碼見 `src/secrets.h`。
 
 ## 授權與來源
 
