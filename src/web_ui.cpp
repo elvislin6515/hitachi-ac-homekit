@@ -105,7 +105,7 @@ static void handleStatus() {
     a["updated_epoch"] = s.updatedEpoch;
     String out;
     serializeJson(d, out);
-    server.send(200, "application/json", out);
+    server.send(200, "application/json; charset=utf-8", out);
 }
 
 static void handleAccount() {

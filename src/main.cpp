@@ -21,6 +21,7 @@ void setup() {
     homeSpan.setPairingCode(HOMEKIT_SETUP_CODE);
     homeSpan.setQRID("HTAC");
     homeSpan.setHostNameSuffix("");
+    homeSpan.setPortNum(HAP_PORT);
 #ifdef WIFI_SSID
     homeSpan.setWifiCredentials(WIFI_SSID, WIFI_PASSWORD);
 #endif
