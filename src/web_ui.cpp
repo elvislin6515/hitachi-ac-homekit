@@ -2,12 +2,15 @@
 
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
+#include <HomeSpan.h>
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
 #include "app_version.h"
 #include "hitachi_cloud.h"
+#include "homekit_ac.h"
+#include "secrets.h"
 
 static WebServer server(WEB_UI_PORT);
 static bool started = false;
@@ -28,6 +31,9 @@ td:first-child{color:#94a3b8;width:40%}
 input,select,button{font-size:15px;padding:8px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
 input{width:100%;box-sizing:border-box;margin:4px 0}button{background:#2563eb;border:0;cursor:pointer}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.err{color:#f87171}.ok{color:#4ade80}
+a.btn{display:inline-block;background:#f59e0b;color:#111;font-weight:600;padding:12px 18px;border-radius:10px;text-decoration:none}
+#qr{background:#fff;padding:10px;border-radius:10px;width:180px;margin-top:12px}#qr svg{display:block;width:100%;height:auto}
+.code{font-size:22px;letter-spacing:2px;font-family:ui-monospace,monospace}
 </style></head><body>
 <h1>日立冷氣橋接器</h1>
 <table id="t"></table>
@@ -42,6 +48,7 @@ input{width:100%;box-sizing:border-box;margin:4px 0}button{background:#2563eb;bo
 <option value="0">自動</option><option value="1">靜音</option><option value="2">低</option><option value="3">中</option>
 <option value="4">高</option><option value="5">急速</option><option value="6">強風</option></select>
 </div>
+<div id="hk"></div>
 <h2>日立帳號（雲端智慧控）</h2>
 <form method="post" action="/api/account">
 <input name="email" type="email" placeholder="Email" id="email" required>
@@ -63,6 +70,21 @@ async function load(){
   document.getElementById('mode').value=a.mode;tsel.value=a.target_temp;document.getElementById('fan').value=a.fan_speed;}
  h+=row('ESP32',`v${S.fw} · ${S.ip} · RSSI ${S.rssi} · heap ${S.heap_kb} KB`);
  document.getElementById('t').innerHTML=h;if(S.email&&!document.getElementById('email').value)document.getElementById('email').value=S.email;
+ homekit(S.homekit);
+}
+let hkShown='';
+function homekit(k){
+ const el=document.getElementById('hk'),key=k.paired?'p'+k.controllers:k.uri;
+ if(key===hkShown)return;hkShown=key;
+ if(k.paired){el.innerHTML=`<h2>Apple「家庭」</h2><p class="ok">已加入「家庭」（${k.controllers} 台裝置已配對）</p>`;return;}
+ el.innerHTML=`<h2>加入 Apple「家庭」</h2>
+ <p><a class="btn" href="${k.uri}">在「家庭」App 加入這台冷氣</a></p>
+ <p>iPhone 上直接點按鈕；用電腦開這頁時，拿 iPhone 相機掃下方 QR Code。</p>
+ <div id="qr"></div><p>配對碼 <span class="code">${k.code}</span></p>`;
+ const draw=()=>{const q=qrcode(0,'Q');q.addData(k.uri);q.make();document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true})};
+ if(window.qrcode)return draw();
+ const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+ s.onload=draw;s.onerror=()=>{document.getElementById('qr').style.display='none'};document.head.appendChild(s);
 }
 async function ctl(f,v){await fetch(`/api/control?field=${f}&value=${v}`,{method:'POST'});setTimeout(load,2500)}
 load();setInterval(()=>{if(!document.hidden)load()},5000);
@@ -84,6 +106,17 @@ static void handleStatus() {
     d["max_alloc_kb"] = ESP.getMaxAllocHeap() / 1024;
     d["cloud_stack_free"] = hitachiCloudTaskStackFree();
     d["uptime_s"] = millis() / 1000;
+
+    int controllers = std::distance(homeSpan.controllerListBegin(), homeSpan.controllerListEnd());
+    JsonObject hk = d["homekit"].to<JsonObject>();
+    hk["paired"] = controllers > 0;
+    hk["controllers"] = controllers;
+    if (controllers == 0) {
+        // 配對碼只在尚未加入「家庭」時公開；HomeKit 也只接受未配對配件的新配對
+        HapQR qr;
+        hk["uri"] = qr.get(atoi(HOMEKIT_SETUP_CODE), HOMEKIT_SETUP_ID, (uint8_t)Category::AirConditioners);
+        hk["code"] = HOMEKIT_SETUP_CODE_TEXT;
+    }
     JsonObject a = d["ac"].to<JsonObject>();
     a["valid"] = s.valid;
     a["name"] = s.name;

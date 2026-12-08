@@ -36,7 +36,7 @@
 
 帳密被日立拒絕時會停在「帳號或密碼錯誤」不再重試，避免帳號被鎖，到網頁重新輸入後才會再登入。
 
-OTA 更新：`curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://hitachi-ac.local/update`
+OTA 更新：`curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://<ESP32 IP>/update`（Windows 的 curl 不解析 `.local`，請用 IP）
 
 ## HomeKit 對應
 
@@ -64,7 +64,7 @@ python tools\hitachi_cloud.py --set Switch=1       # 實際操作冷氣
 2. 在 `platformio.ini` 設定 `upload_port`（確認不是快煮壺那顆，這顆 MAC 是 `8c:4b:14:16:59:d4`）。
 3. `pio run -t upload`，第一次開機會開 `HitachiAC-Setup` 熱點（密碼 `hitachisetup`）設定 Wi-Fi。
 4. 打開 `http://hitachi-ac.local` 輸入「雲端智慧控」帳號密碼。
-5. 「家庭」App 加入配件，配對碼見 `src/secrets.h`。
+5. 加入「家庭」：在網頁點「在「家庭」App 加入這台冷氣」，或用 iPhone 相機掃網頁上的 QR Code。配對後網頁與 API 就不再顯示配對碼。
 
 ## 授權與來源
 

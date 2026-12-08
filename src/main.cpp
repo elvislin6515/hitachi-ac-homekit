@@ -19,7 +19,7 @@ void setup() {
     homeSpan.setApSSID("HitachiAC-Setup");
     homeSpan.setApPassword("hitachisetup");
     homeSpan.setPairingCode(HOMEKIT_SETUP_CODE);
-    homeSpan.setQRID("HTAC");
+    homeSpan.setQRID(HOMEKIT_SETUP_ID);
     homeSpan.setHostNameSuffix("");
     homeSpan.setPortNum(HAP_PORT);
 #ifdef WIFI_SSID
