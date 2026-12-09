@@ -1,0 +1,23 @@
+---
+description: 盤點區網裝置、建議加入 HomeKit 時，排除能透過米家或 Aqara 官方途徑加入的裝置
+alwaysApply: true
+---
+
+# HomeKit 候選裝置盤點
+
+使用者會自己用米家 App 或 Aqara App 把支援的裝置加進 Apple「家庭」，這類裝置不要提醒、不要列為要自製橋接的候選。
+
+## 判斷流程
+
+1. 先確認型號（mDNS TXT `md`、miIO model、BLE 智慧中心 `/api/devices` 的 `model`、MAC OUI）。
+2. 對米家 / Aqara 生態的裝置，**實際查證**（官方產品頁、Yeelight / 小米 / Aqara 官方論壇或支援文章）該型號能否經由下列途徑加入 HomeKit，不可憑印象排除或保留：
+   - 裝置本身支援 HomeKit 或 Matter，可在米家 / Aqara App 綁定或直接掃碼
+   - 透過支援 HomeKit 的 Aqara 網關或米家網關橋接（Aqara 網關只橋接 Zigbee 子裝置，藍牙裝置不行）
+3. 查得到官方途徑 → 不提醒，最多在盤點摘要裡一句帶過「可用米家/Aqara 加入」。
+4. 查證確定沒有官方途徑 → 才列為候選，並附上查證來源連結。
+
+## 已查證紀錄
+
+- 米家床頭燈一代 MJCTD01YL（BLE 名稱 `XMCTD_`）：無法加入 HomeKit（Yeelight 官方論壇：硬體過舊）。已由本專案經 ESP32 BLE 智慧中心橋接。
+- 米家床頭燈 2 MJCTD02YL：原生支援 HomeKit，掃碼即可，不需橋接。
+- 小米藍牙溫濕度計 LYWSD03MMC：使用者已透過米家加入 HomeKit，不需橋接。
