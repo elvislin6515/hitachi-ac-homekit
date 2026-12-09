@@ -8,6 +8,7 @@
 #include <WiFi.h>
 
 #include "app_version.h"
+#include "ble_hub_lamp.h"
 #include "hitachi_cloud.h"
 #include "homekit_ac.h"
 #include "secrets.h"
@@ -48,6 +49,11 @@ a.btn{display:inline-block;background:#f59e0b;color:#111;font-weight:600;padding
 <option value="0">自動</option><option value="1">靜音</option><option value="2">低</option><option value="3">中</option>
 <option value="4">高</option><option value="5">急速</option><option value="6">強風</option></select>
 </div>
+<h2>床頭燈（經 BLE 智慧中心）</h2>
+<table id="lt"></table>
+<div class="row"><button onclick="lamp('power',L.power?0:1)">開/關</button>
+<button onclick="lamp('pair',1)" id="lpair">授權床頭燈</button></div>
+<p id="lph" style="display:none">按下「授權床頭燈」後，請在 10 秒內按一下床頭燈頂部的小圓鍵。</p>
 <div id="hk"></div>
 <h2>日立帳號（雲端智慧控）</h2>
 <form method="post" action="/api/account">
@@ -70,15 +76,30 @@ async function load(){
   document.getElementById('mode').value=a.mode;tsel.value=a.target_temp;document.getElementById('fan').value=a.fan_speed;}
  h+=row('ESP32',`v${S.fw} · ${S.ip} · RSSI ${S.rssi} · heap ${S.heap_kb} KB`);
  document.getElementById('t').innerHTML=h;if(S.email&&!document.getElementById('email').value)document.getElementById('email').value=S.email;
- homekit(S.homekit);
+ lampView(S.lamp);homekit(S.homekit);
 }
+let L={};
+function lampView(l){
+ L=l;const AUTH={'-1':'尚未確認','0':'未授權（要按燈頂鍵）','1':'已授權'};
+ let h=row('BLE 智慧中心',l.hub_online?l.hub_ip+' 連線中':l.hub_ip+' 無回應',l.hub_online?'ok':'err');
+ if(l.valid)h+=row('燈',(l.power?'開':'關')+' · 亮度 '+l.brightness+'%'+(l.mode==1?` · <span style="color:${l.color}">●</span> ${l.color}`:l.ct?` · ${l.ct} K`:''))
+  +row('資料更新',l.age_s+' 秒前');
+ h+=row('授權',AUTH[l.authorized],l.authorized==1?'ok':l.authorized==0?'err':'');
+ if(l.pending||l.pairing)h+=row('狀態',l.pairing?'等待按燈頂鍵授權…':'指令傳送中…');
+ if(l.message)h+=row('中心訊息',l.message);
+ document.getElementById('lt').innerHTML=h;
+ const need=l.authorized!=1;document.getElementById('lpair').style.display=need?'':'none';document.getElementById('lph').style.display=need?'':'none';
+}
+async function lamp(a,v){await fetch(`/api/lamp?action=${a}&value=${v}`,{method:'POST'});load()}
+async function unpair(){if(!confirm('解除後要重新從「家庭」App 加入，確定？'))return;await fetch('/api/homekit/unpair',{method:'POST'});hkShown='';setTimeout(load,3000)}
 let hkShown='';
 function homekit(k){
  const el=document.getElementById('hk'),key=k.paired?'p'+k.controllers:k.uri;
  if(key===hkShown)return;hkShown=key;
- if(k.paired){el.innerHTML=`<h2>Apple「家庭」</h2><p class="ok">已加入「家庭」（${k.controllers} 台裝置已配對）</p>`;return;}
+ if(k.paired){el.innerHTML=`<h2>Apple「家庭」</h2><p class="ok">已加入「家庭」（${k.controllers} 台裝置已配對）</p>
+ <p><button style="background:#475569" onclick="unpair()">解除 HomeKit 配對</button></p>`;return;}
  el.innerHTML=`<h2>加入 Apple「家庭」</h2>
- <p><a class="btn" href="${k.uri}">在「家庭」App 加入這台冷氣</a></p>
+ <p><a class="btn" href="${k.uri}">在「家庭」App 加入橋接器（冷氣＋床頭燈）</a></p>
  <p>iPhone 上直接點按鈕；用電腦開這頁時，拿 iPhone 相機掃下方 QR Code。</p>
  <div id="qr"></div><p>配對碼 <span class="code">${k.code}</span></p>`;
  const draw=()=>{const q=qrcode(0,'Q');q.addData(k.uri);q.make();document.getElementById('qr').innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true})};
@@ -114,7 +135,7 @@ static void handleStatus() {
     if (controllers == 0) {
         // 配對碼只在尚未加入「家庭」時公開；HomeKit 也只接受未配對配件的新配對
         HapQR qr;
-        hk["uri"] = qr.get(atoi(HOMEKIT_SETUP_CODE), HOMEKIT_SETUP_ID, (uint8_t)Category::AirConditioners);
+        hk["uri"] = qr.get(atoi(HOMEKIT_SETUP_CODE), HOMEKIT_SETUP_ID, (uint8_t)HOMEKIT_CATEGORY);
         hk["code"] = HOMEKIT_SETUP_CODE_TEXT;
     }
     JsonObject a = d["ac"].to<JsonObject>();
@@ -136,6 +157,27 @@ static void handleStatus() {
     a["temp_max"] = s.tempMax;
     a["ac_wifi_rssi"] = s.wifiRssi;
     a["updated_epoch"] = s.updatedEpoch;
+
+    LampStatus l;
+    lampGetStatus(l);
+    JsonObject lj = d["lamp"].to<JsonObject>();
+    lj["valid"] = l.valid;
+    lj["hub_online"] = l.hubOnline;
+    lj["hub_ip"] = l.hubIp;
+    lj["mac"] = l.mac;
+    lj["authorized"] = l.authorized;
+    lj["power"] = l.power;
+    lj["brightness"] = l.brightness;
+    lj["mode"] = l.mode;
+    char color[8];
+    snprintf(color, sizeof(color), "#%02X%02X%02X", l.r, l.g, l.b);
+    lj["color"] = color;
+    lj["ct"] = l.ct;
+    lj["pending"] = l.pending;
+    lj["pairing"] = l.pairing;
+    lj["message"] = l.lastMessage;
+    lj["age_s"] = l.updatedMs ? (millis() - l.updatedMs) / 1000 : -1;
+    lj["stack_free"] = lampTaskStackFree();
     String out;
     serializeJson(d, out);
     server.send(200, "application/json; charset=utf-8", out);
@@ -170,6 +212,23 @@ static void handleControl() {
     server.send(400, "text/plain", "unknown field");
 }
 
+static void handleLamp() {
+    String action = server.arg("action");
+    int value = server.arg("value").toInt();
+    if (action == "power") lampSetPower(value != 0);
+    else if (action == "pair") lampRequestPair();
+    else {
+        server.send(400, "text/plain", "unknown action");
+        return;
+    }
+    server.send(200, "text/plain", "queued");
+}
+
+static void handleUnpair() {
+    server.send(200, "text/plain", "unpairing");
+    homeSpan.processSerialCommand("U");
+}
+
 static void handleUpdateDone() {
     bool ok = !Update.hasError();
     server.send(ok ? 200 : 500, "text/plain; charset=utf-8", ok ? "更新完成，重新開機中" : Update.errorString());
@@ -201,6 +260,8 @@ void webUiBegin() {
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/account", HTTP_POST, handleAccount);
     server.on("/api/control", HTTP_POST, handleControl);
+    server.on("/api/lamp", HTTP_POST, handleLamp);
+    server.on("/api/homekit/unpair", HTTP_POST, handleUnpair);
     server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
     server.begin();
     MDNS.addService("http", "tcp", WEB_UI_PORT);

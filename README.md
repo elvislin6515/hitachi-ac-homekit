@@ -24,6 +24,8 @@
 - [x] 實機驗證：ESP32 連上日立雲端、讀取狀態、送出控制（2026-12-09，RAS-28NT）
 - [x] 與「家庭」配對（iPhone + 家居中樞）
 - [ ] 長時間觀察（臨時金鑰一小時到期後的重連）
+- [x] 0.3.0 改為 HomeKit 橋接器，新增米家藍牙床頭燈（經 ESP32 BLE 智慧中心）；從 0.2.x 升級要在「家庭」移除舊配件後重新配對
+- [ ] 床頭燈授權給 BLE 智慧中心（按燈頂鍵）後實測控制
 
 ## 架構
 
@@ -33,6 +35,7 @@
 | `ws_transport` | 給 PubSubClient 用的 TLS WebSocket Client；不用 esp-mqtt，因為它的握手緩衝只有 1 KB 且 Host 會帶 `:443` |
 | `sigv4` | AWS SigV4 預簽章 MQTT 路徑 |
 | `homekit_ac` | HomeSpan 服務，比對狀態版本號才刷新；HomeKit 設定排進佇列交給雲端任務（超過 30 秒未送出就丟棄） |
+| `ble_hub_lamp` | Core 0 背景任務：每 30 秒向區網的 ESP32 BLE 智慧中心（`esp32-ble-scanner.local`）讀床頭燈狀態，HomeKit 指令合併 0.4 秒後轉成中心的 `/api/control`；本機不開藍牙 |
 | `web_ui` | 80 埠網頁與 OTA（HomeKit 的 HAP 移到 51826 埠） |
 
 帳密被日立拒絕時會停在「帳號或密碼錯誤」不再重試，避免帳號被鎖，到網頁重新輸入後才會再登入。
@@ -48,6 +51,7 @@ OTA 更新：`curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://<ESP32
 | 冷氣 / 暖氣溫度 | `TemperatureSetting` |
 | 目前溫度 | `IndoorTemperature` |
 | 風速 0–6 | `FanSpeed`（自動、靜音、低、中、高、急速、強風） |
+| 床頭燈 開關 / 亮度 / 色相＋飽和度 | BLE 智慧中心 `yeelight_power` / `yeelight_bright` / `yeelight_rgb` |
 
 ## 協定驗證工具
 
