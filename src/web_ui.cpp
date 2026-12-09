@@ -6,6 +6,8 @@
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_core_dump.h>
+#include <esp_system.h>
 
 #include "app_version.h"
 #include "ble_hub_lamp.h"
@@ -111,6 +113,64 @@ async function ctl(f,v){await fetch(`/api/control?field=${f}&value=${v}`,{method
 load();setInterval(()=>{if(!document.hidden)load()},5000);
 </script></body></html>)HTML";
 
+static const char *resetReasonText() {
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:  return "上電";
+        case ESP_RST_SW:       return "軟體重啟";
+        case ESP_RST_PANIC:    return "panic";
+        case ESP_RST_INT_WDT:  return "INT_WDT";
+        case ESP_RST_TASK_WDT: return "TASK_WDT";
+        case ESP_RST_WDT:      return "RTC_WDT";
+        case ESP_RST_BROWNOUT: return "電壓不足";
+        default:               return "其他";
+    }
+}
+
+// coredump 分區保存「上一次 panic」的現場，OTA 後仍可讀；backtrace 位址必須用當時那版的 firmware.elf 解碼
+static void handleCoredump() {
+    if (server.arg("erase") == "1") {
+        bool ok = esp_core_dump_image_erase() == ESP_OK;
+        server.send(200, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+        return;
+    }
+    JsonDocument d;
+    d["fw"] = FW_VERSION;
+    d["reset_reason"] = resetReasonText();
+    esp_err_t chk = esp_core_dump_image_check();
+    d["present"] = chk == ESP_OK;
+    if (chk == ESP_OK) {
+        esp_core_dump_summary_t *sum = new (std::nothrow) esp_core_dump_summary_t;
+        esp_err_t gr = sum ? esp_core_dump_get_summary(sum) : ESP_ERR_NO_MEM;
+        if (gr == ESP_OK) {
+            char hx[12];
+            sum->app_elf_sha256[sizeof(sum->app_elf_sha256) - 1] = '\0';
+            sum->exc_task[sizeof(sum->exc_task) - 1] = '\0';
+            d["elf_sha256"] = reinterpret_cast<const char *>(sum->app_elf_sha256);
+            d["task"] = sum->exc_task;
+            snprintf(hx, sizeof(hx), "0x%08lx", (unsigned long)sum->exc_pc);
+            d["pc"] = hx;
+            d["exc_cause"] = sum->ex_info.exc_cause;
+            snprintf(hx, sizeof(hx), "0x%08lx", (unsigned long)sum->ex_info.exc_vaddr);
+            d["exc_vaddr"] = hx;
+            d["bt_corrupted"] = sum->exc_bt_info.corrupted;
+            JsonArray bt = d["backtrace"].to<JsonArray>();
+            uint32_t depth = sum->exc_bt_info.depth > 16 ? 16 : sum->exc_bt_info.depth;
+            for (uint32_t i = 0; i < depth; i++) {
+                snprintf(hx, sizeof(hx), "0x%08lx", (unsigned long)sum->exc_bt_info.bt[i]);
+                bt.add(hx);
+            }
+        } else {
+            d["err"] = esp_err_to_name(gr);
+        }
+        delete sum;
+    } else {
+        d["err"] = esp_err_to_name(chk);
+    }
+    String out;
+    serializeJson(d, out);
+    server.send(200, "application/json; charset=utf-8", out);
+}
+
 static void handleStatus() {
     AcStatus s;
     hitachiCloudGetStatus(s);
@@ -127,6 +187,7 @@ static void handleStatus() {
     d["max_alloc_kb"] = ESP.getMaxAllocHeap() / 1024;
     d["cloud_stack_free"] = hitachiCloudTaskStackFree();
     d["uptime_s"] = millis() / 1000;
+    d["reset_reason"] = resetReasonText();
 
     int controllers = std::distance(homeSpan.controllerListBegin(), homeSpan.controllerListEnd());
     JsonObject hk = d["homekit"].to<JsonObject>();
@@ -262,6 +323,7 @@ void webUiBegin() {
     server.on("/api/control", HTTP_POST, handleControl);
     server.on("/api/lamp", HTTP_POST, handleLamp);
     server.on("/api/homekit/unpair", HTTP_POST, handleUnpair);
+    server.on("/api/coredump", HTTP_GET, handleCoredump);
     server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
     server.begin();
     MDNS.addService("http", "tcp", WEB_UI_PORT);

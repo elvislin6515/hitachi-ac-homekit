@@ -4,3 +4,6 @@ src/secrets.h
 __pycache__/
 *.pyc
 homekit-qr.png
+
+# 本機 ELF 備份（解碼 coredump 用）
+backup/
