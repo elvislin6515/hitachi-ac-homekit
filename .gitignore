@@ -7,3 +7,6 @@ homekit-qr.png
 
 # 本機 ELF 備份（解碼 coredump 用）
 backup/
+
+# 第三方 App 的 APK 與反編譯碼，只留本機
+reverse/
